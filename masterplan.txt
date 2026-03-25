@@ -1,0 +1,77 @@
+
+# Masterplan Tunnel Panel
+
+Tanggal: 2026-03-25  
+Owner: Infra Desa Gulingan  
+Scope: Rencana tunnel custom untuk panel administrasi (aaPanel/Hestia/CyberPanel)
+
+## 1) Latar Belakang
+- Sistem saat ini memakai Cloudflare Tunnel terpisah per service/client.
+- Rule server mewajibkan isolasi tunnel: 1 app/service = 1 tunnel.
+- Diperlukan panel admin dengan akses aman tanpa mengganggu tunnel existing.
+
+## 2) Tujuan
+- Menyediakan akses panel via subdomain khusus: `panel.desagulingan.online`.
+- Menjaga kompatibilitas dengan arsitektur tunnel existing.
+- Meminimalkan blast radius: tunnel panel berdiri sendiri.
+
+## 3) Prinsip Arsitektur
+- Tunnel name: `prod-service-panel` (atau `prod-service-panel-aapanel`).
+- Hostname: `panel.desagulingan.online`.
+- Origin service:
+  - aaPanel: `http://127.0.0.1:7800` (default panel)
+  - fallback jika instalasi pakai port lain: sesuaikan config tunnel
+- Satu unit systemd khusus: `cloudflared-panel.service`.
+- File terpisah:
+  - `/home/desa_gulingan/www/app-tunnels/service/panel/cloudflare/config.yml`
+  - kredensial real lokal server (tidak commit)
+
+## 4) Security Baseline (Wajib)
+- Aktifkan Cloudflare Access untuk `panel.desagulingan.online` (identity-gated).
+- Jangan expose panel langsung via public IP.
+- Tambahkan allowlist akun admin terbatas.
+- Aktifkan 2FA pada panel (jika tersedia).
+- Simpan backup konfigurasi panel dan audit login.
+
+## 5) Integrasi Dengan Rule Existing
+- Patuh rule: tidak share tunnel dengan app/service lain.
+- Update dokumentasi:
+  - `PORT_REGISTRY.md` untuk port panel (7800/8888 sesuai real)
+  - catatan service owner dan status ACTIVE/RESERVED
+- Hindari perubahan pada tunnel aktif app-center/survey/buku-tamu/backend-gateway.
+
+## 6) Rencana Implementasi
+1. Siapkan subdomain `panel.desagulingan.online` di Cloudflare.
+2. Buat tunnel baru:
+   - `cloudflared tunnel create prod-service-panel`
+3. Route DNS:
+   - `cloudflared tunnel route dns prod-service-panel panel.desagulingan.online`
+4. Buat `config.yml` tunnel panel dengan upstream localhost panel.
+5. Buat systemd unit `cloudflared-panel.service`.
+6. Enable + start unit, lalu verifikasi health.
+7. Aktifkan Cloudflare Access policy.
+8. Uji login panel dari internet dan failover restart service.
+
+## 7) Validasi Pasca Deploy
+- `curl -I https://panel.desagulingan.online` -> respons sesuai target panel.
+- `systemctl status cloudflared-panel --no-pager` -> running stable.
+- Cek panel tidak bentrok dengan service existing di port 3000/5173/5174/5175/5177.
+- Cek Access policy: hanya email admin yang diizinkan.
+
+## 8) Risiko dan Mitigasi
+- Risiko: panel installer mengubah web stack host.
+  - Mitigasi: deploy pada VM/host terpisah atau lakukan snapshot/backup sebelum instal.
+- Risiko: miskonfigurasi DNS/tunnel route.
+  - Mitigasi: rollout bertahap + verifikasi hostname per step.
+- Risiko: kredensial panel lemah.
+  - Mitigasi: enforce password policy + 2FA + Access.
+
+## 9) Rollback Plan
+- Stop unit: `systemctl stop cloudflared-panel.service`
+- Disable unit: `systemctl disable cloudflared-panel.service`
+- Hapus route DNS tunnel panel jika diperlukan.
+- Kembalikan state dokumentasi port/status.
+
+## 10) Status
+- Draft siap review.
+- Menunggu approval implementasi tunnel panel production.
